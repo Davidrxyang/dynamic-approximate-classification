@@ -422,6 +422,7 @@ def main():
     }
     total_latency_small = 0.0
     total_latency_large = 0.0
+    total_selection_latency = 0.0
 
     # Accuracy counters
     total_labeled = 0
@@ -452,6 +453,7 @@ def main():
         distance = img_meta["distance"]
         gt_label = infer_image_label_from_metadata(img_meta)  # class_id or None
 
+        start = time.perf_counter()
         model_choice = select_model_by_distance(distance, cfg.DISTANCE_THRESHOLD)
 
         if model_choice == "small":
@@ -468,6 +470,9 @@ def main():
             image_path=img_path,
             topk=cfg.TOPK,
         )
+        end = time.perf_counter()
+
+        total_latency = end - start  # includes model selection time (negligible)
 
         # Convert top1_idx (0-based) to class_id (1-based) to compare with metadata class_id.
         pred_class_id = top1_idx + 1
@@ -477,6 +482,7 @@ def main():
             total_latency_small += latency
         else:
             total_latency_large += latency
+        total_selection_latency += total_latency - latency
 
         # Accuracy bookkeeping (only if we have a ground-truth label)
         correct_flag = None
@@ -515,6 +521,7 @@ def main():
             print(f"  Predicted top-1 class_id : {pred_class_id}")
 
         print(f"  Inference latency        : {latency * 1000.0:.2f} ms")
+        print(f"  Overhead  : {(total_latency - latency) * 1000.0:.2f} ms")
         print(f"  Top-{cfg.TOPK} label distribution (name, confidence):")
         for rank, (label_name, prob) in enumerate(topk_results, start=1):
             print(f"    {rank}. {label_name:30s}  {prob * 100.0:6.2f}%")
@@ -532,6 +539,10 @@ def main():
     if stats["large"] > 0:
         avg_large = (total_latency_large / stats["large"]) * 1000.0
         print(f"Avg LARGE model latency        : {avg_large:.2f} ms")
+    avg_total = (total_latency_small + total_latency_large) / num_samples * 1000.0
+    print(f"Avg overall latency per image  : {avg_total:.2f} ms")
+    avg_selection_overhead = ((total_selection_latency) / num_samples) * 1000.0 if num_samples > 0 else 0.0
+    print(f"Avg model selection overhead    : {avg_selection_overhead:.2f} ms")
 
     # Accuracy summary
     print("\n=== Accuracy (top-1, using inferred class_id) ===")
